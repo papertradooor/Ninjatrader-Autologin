@@ -79,6 +79,8 @@ Before starting NinjaTrader, `Login.ps1` checks that `NinjaTrader.exe` has a val
 
 **`NinjaTrader Auto Login.exe`** (optional, built by Setup) only starts `Login.ps1` from its own folder with PowerShell, without a console window, passing on any arguments.
 
+**`NinjaTrader Auto Login.ico`** (built by Setup) is NinjaTrader's icon, taken from `NinjaTrader.exe` on your PC, with a small key badge in the bottom-right corner, so the shortcut is easy to tell apart from NinjaTrader itself. No NinjaTrader artwork is included in this repository.
+
 **`Login.ps1`**:
 
 1. reads the credentials from Credential Manager;

@@ -19,6 +19,8 @@
 #     show up as an app on the Mac. Regular Windows PCs don't need it.
 #   - Creates "NinjaTrader Auto Login" on the Desktop and in the Start Menu, pointing at the
 #     launcher if built, otherwise at PowerShell running Login.ps1.
+#   - Gives the launcher and shortcuts their own icon, "NinjaTrader Auto Login.ico": NinjaTrader's
+#     icon from this PC with a small key badge, so it is easy to tell apart from NinjaTrader.
 #   - Afterwards offers to delete the downloaded files (asks first; Recycle Bin where possible):
 #     the folder Setup was run from, only if nothing but README.md is left in it, and the zip
 #     it came from, only if it is named like the folder, sits next to it or in Downloads, and
@@ -116,6 +118,23 @@ public static class NTCredWriter {
         }
     }
 }
+
+public static class NTIconExtract {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PrivateExtractIcons(string file, int index, int cx, int cy,
+                                                   IntPtr[] icons, int[] ids, uint count, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyIcon(IntPtr icon);
+
+    // Returns the first icon of a file at the given size (call DestroyIcon on it), or IntPtr.Zero.
+    public static IntPtr Extract(string file, int size) {
+        IntPtr[] icons = new IntPtr[1];
+        int[] ids = new int[1];
+        uint n = PrivateExtractIcons(file, 0, size, size, icons, ids, 1, 0);
+        return (n == 1) ? icons[0] : IntPtr.Zero;
+    }
+}
 "@
 
 $Target = 'NinjaTrader8Login'
@@ -177,11 +196,16 @@ function Install-NTAutoLogin([bool]$BuildLauncher) {
         if (Test-Path -LiteralPath $p) { $ntExe = $p; break }
     }
 
+    # Icon: NinjaTrader's icon with a key badge, so the shortcut is easy to tell apart from NinjaTrader.
+    $icoPath = Join-Path $there 'NinjaTrader Auto Login.ico'
+    if ($ntExe) { try { New-BadgedIcon $ntExe $icoPath } catch { } }
+    if (-not (Test-Path -LiteralPath $icoPath)) { $icoPath = $null }
+
     # Build the launcher exe if wanted. If that fails, fall back to a shortcut that runs PowerShell directly.
     $launcher = $null
     if ($BuildLauncher) {
         try {
-            $launcher = New-Launcher $there $ntExe
+            $launcher = New-Launcher $there $icoPath
         } catch {
             $script:LauncherNote = "The launcher could not be built ($($_.Exception.Message)), so the shortcut runs PowerShell directly. It works in Windows, but Parallels may not show it as a Mac app.`n`n"
         }
@@ -205,7 +229,8 @@ function Install-NTAutoLogin([bool]$BuildLauncher) {
         }
         $lnk.WorkingDirectory = $there
         $lnk.Description = 'Start NinjaTrader 8 and log in'
-        if ($ntExe) { $lnk.IconLocation = "$ntExe,0" }
+        if ($icoPath)    { $lnk.IconLocation = "$icoPath,0" }
+        elseif ($ntExe)  { $lnk.IconLocation = "$ntExe,0" }
         $lnk.Save()
     }
     return $there
@@ -244,25 +269,19 @@ static class NinjaTraderAutoLoginLauncher {
 
 # Compiles the launcher with the C# compiler built into the .NET Framework (part of Windows).
 # Also saves its source next to it, so you can see exactly what it does.
-function New-Launcher($folder, $iconSource) {
+function New-Launcher($folder, $icoFile) {
     $exePath = Join-Path $folder 'NinjaTrader Auto Login.exe'
     $srcPath = Join-Path $folder 'NinjaTrader Auto Login.cs'
-    $icoPath = Join-Path $env:TEMP ('ntal-' + [guid]::NewGuid() + '.ico')
-
     Set-Content -LiteralPath $srcPath -Value $LauncherSource -Encoding ASCII
-    if (Test-Path -LiteralPath $exePath) { Remove-Item -LiteralPath $exePath -Force }
 
-    $options = '/target:winexe /optimize+'
-    if ($iconSource) {
-        try {
-            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconSource)
-            $stream = [System.IO.File]::Create($icoPath)
-            try { $icon.Save($stream) } finally { $stream.Dispose() }
-            $options += " /win32icon:`"$icoPath`""
-        } catch { }
-    }
+    # Try with the icon first; if the compiler rejects the icon, build without it.
+    $attempts = @()
+    if ($icoFile) { $attempts += "/target:winexe /optimize+ /win32icon:`"$icoFile`"" }
+    $attempts += '/target:winexe /optimize+'
 
-    try {
+    $lastError = $null
+    foreach ($options in $attempts) {
+        if (Test-Path -LiteralPath $exePath) { Remove-Item -LiteralPath $exePath -Force }
         $cp = New-Object System.CodeDom.Compiler.CompilerParameters
         $cp.GenerateExecutable = $true
         $cp.GenerateInMemory = $false
@@ -271,14 +290,88 @@ function New-Launcher($folder, $iconSource) {
         $cp.CompilerOptions = $options
         $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
         $result = $provider.CompileAssemblyFromSource($cp, $LauncherSource)
-        if ($result.Errors.HasErrors) {
-            throw (($result.Errors | Where-Object { -not $_.IsWarning } | ForEach-Object { $_.ErrorText }) -join '; ')
-        }
-    } finally {
-        if (Test-Path -LiteralPath $icoPath) { Remove-Item -LiteralPath $icoPath -Force }
+        if (-not $result.Errors.HasErrors -and (Test-Path -LiteralPath $exePath)) { return $exePath }
+        $lastError = ($result.Errors | Where-Object { -not $_.IsWarning } | ForEach-Object { $_.ErrorText }) -join '; '
     }
-    if (-not (Test-Path -LiteralPath $exePath)) { throw 'the compiler did not produce the exe' }
-    return $exePath
+    if (-not $lastError) { $lastError = 'the compiler did not produce the exe' }
+    throw $lastError
+}
+
+# Builds "NinjaTrader Auto Login.ico": NinjaTrader's own icon, taken from NinjaTrader.exe on this
+# PC, with a small key badge in the bottom-right corner so the shortcut is easy to tell apart from
+# NinjaTrader itself. The file holds 256, 48, 32 and 16 pixel images (PNG inside ICO).
+function New-BadgedIcon($sourceExe, $icoPath) {
+    $handle = [NTIconExtract]::Extract($sourceExe, 256)
+    if ($handle -eq [IntPtr]::Zero) { throw 'could not read the NinjaTrader icon' }
+    try { $base = [System.Drawing.Icon]::FromHandle($handle).ToBitmap() }
+    finally { [void][NTIconExtract]::DestroyIcon($handle) }
+
+    $images = @()
+    try {
+        foreach ($size in @(256, 48, 32, 16)) {
+            $bmp = Get-BadgedBitmap $base $size
+            $ms = New-Object System.IO.MemoryStream
+            try { $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+            $images += ,@($size, $ms.ToArray())
+            $ms.Dispose()
+        }
+    } finally { $base.Dispose() }
+
+    # ICO layout: 6-byte header, a 16-byte entry per image, then the PNG data.
+    $out = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($out)
+    $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]$images.Count)
+    $offset = 6 + 16 * $images.Count
+    foreach ($img in $images) {
+        if ($img[0] -ge 256) { $dim = 0 } else { $dim = $img[0] }   # 0 means 256
+        $bw.Write([byte]$dim); $bw.Write([byte]$dim); $bw.Write([byte]0); $bw.Write([byte]0)
+        $bw.Write([UInt16]1); $bw.Write([UInt16]32)
+        $bw.Write([UInt32]$img[1].Length); $bw.Write([UInt32]$offset)
+        $offset += $img[1].Length
+    }
+    foreach ($img in $images) { $bw.Write([byte[]]$img[1]) }
+    $bw.Flush()
+    [System.IO.File]::WriteAllBytes($icoPath, $out.ToArray())
+    $bw.Dispose()
+}
+
+# Draws the base icon at the given size with the badge: a dark circle with a white rim in the
+# bottom-right corner, holding a white key (just the circle at sizes below 24 pixels).
+function Get-BadgedBitmap($base, [int]$size) {
+    $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($base, 0, 0, $size, $size)
+
+        $white = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+        $dark  = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 30, 41, 59))
+        [float]$d = $size * 0.52
+        [float]$x = $size - $d
+        [float]$y = $size - $d
+        [float]$rim = [Math]::Max(1.0, $size * 0.035)
+        $g.FillEllipse($white, [float]$x, [float]$y, [float]$d, [float]$d)
+        $g.FillEllipse($dark, [float]($x + $rim), [float]($y + $rim), [float]($d - 2 * $rim), [float]($d - 2 * $rim))
+
+        if ($size -ge 24) {
+            [float]$k = $d * 0.56                     # key length
+            [float]$r = $d * 0.13                     # radius of the key's ring
+            [float]$w = [Math]::Max(1.0, $d * 0.085)  # line width
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, $w)
+            $g.TranslateTransform([float]($x + $d / 2), [float]($y + $d / 2))
+            $g.RotateTransform([float]-45)
+            $g.DrawEllipse($pen, [float](-$k / 2), [float](-$r), [float](2 * $r), [float](2 * $r))
+            $g.DrawLine($pen, [float](-$k / 2 + 2 * $r), [float]0, [float]($k / 2), [float]0)
+            $g.DrawLine($pen, [float]($k / 2 - $w / 2), [float]0, [float]($k / 2 - $w / 2), [float]($r * 0.95))
+            $g.DrawLine($pen, [float]($k / 2 - $w * 2.3), [float]0, [float]($k / 2 - $w * 2.3), [float]($r * 0.7))
+            $pen.Dispose()
+        }
+        $white.Dispose()
+        $dark.Dispose()
+    } finally { $g.Dispose() }
+    return $bmp
 }
 
 if ($Remove) {
