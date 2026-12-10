@@ -53,9 +53,10 @@ Parallels names these apps with random IDs, so searching for them by file name i
 
 If Parallels has linked your Windows Documents folder to the Mac, Setup installs to the local `C:\Users\<you>\Documents\NT-Autologin` instead, so the shortcut keeps working if folder sharing is turned off.
 
-## Change password or uninstall
+## Change password, update or uninstall
 
-- **New password:** double-click `Setup.bat` in `Documents\NT-Autologin` again.
+- **New password or email:** double-click `Setup.bat` in `Documents\NT-Autologin`. Setup sees the existing install and only updates the saved credentials: your email is filled in, and leaving the password blank keeps the saved one.
+- **New version:** download and extract it, double-click its `Setup.bat`, and tick **Also update the installed scripts with the files in this folder**. Your launcher and shortcuts are kept.
 - **Uninstall:** run `Setup.bat -Remove` from a command prompt in that folder. It deletes the saved credentials and both shortcuts. Then delete the `Documents\NT-Autologin` folder.
 
 ## NinjaTrader in a non-standard folder

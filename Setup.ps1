@@ -2,7 +2,7 @@
 # install the scripts to Documents\NT-Autologin and create the shortcuts.
 #
 # Usage:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File Setup.ps1          (save / update + install)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File Setup.ps1          (install, or update credentials)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File Setup.ps1 -Remove  (delete credentials and shortcuts)
 #
 # Install step (runs after the credentials are saved):
@@ -19,8 +19,10 @@
 #     show up as an app on the Mac. Regular Windows PCs don't need it.
 #   - Creates "NinjaTrader Auto Login" on the Desktop and in the Start Menu, pointing at the
 #     launcher if built, otherwise at PowerShell running Login.ps1.
-#   - Running Setup again from the installed folder updates the credentials, launcher and
-#     shortcuts.
+#   - If already installed (scripts in Documents\NT-Autologin and a shortcut present), Setup
+#     only updates the credentials: the email is pre-filled, and a blank password keeps the
+#     saved one. Run from another folder (e.g. a new download), it also offers to update the
+#     installed scripts, keeping the existing launcher choice.
 #
 # Changes from the original:
 #   - Writes the credential with the CredWrite API instead of "cmdkey /pass:...",
@@ -87,6 +89,27 @@ public static class NTCredWriter {
 
     public static bool Delete(string target) {
         return CredDeleteW(target, CRED_TYPE_GENERIC, 0);
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
+
+    [DllImport("advapi32.dll")]
+    private static extern void CredFree(IntPtr buffer);
+
+    // Returns { user, password } or null if not found.
+    public static string[] Read(string target) {
+        IntPtr ptr;
+        if (!CredReadW(target, CRED_TYPE_GENERIC, 0, out ptr)) { return null; }
+        try {
+            CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(ptr, typeof(CREDENTIAL));
+            string pass = (c.CredentialBlobSize > 0)
+                ? Marshal.PtrToStringUni(c.CredentialBlob, c.CredentialBlobSize / 2)
+                : "";
+            return new string[] { c.UserName, pass };
+        } finally {
+            CredFree(ptr);
+        }
     }
 }
 "@
@@ -275,64 +298,108 @@ function Test-Parallels {
     return $false
 }
 
+# --- Existing install? ---------------------------------------------------------
+# Installed = Login.ps1 is in Documents\NT-Autologin and a shortcut exists (after -Remove the
+# shortcuts are gone, so Setup does a full install again). When installed, Setup only updates
+# the credentials, unless "Also update the installed scripts" is ticked (shown when Setup is
+# run from another folder, e.g. a newly downloaded version).
+$installDir  = Get-InstallFolder
+$isInstalled = (Test-Path -LiteralPath (Join-Path $installDir 'Login.ps1')) -and
+               (@(Get-ShortcutPaths | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0)
+$runningFromInstall = $false
+if ($isInstalled) {
+    $hereDir  = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath.TrimEnd('\')
+    $thereDir = (Resolve-Path -LiteralPath $installDir).ProviderPath.TrimEnd('\')
+    $runningFromInstall = ($hereDir -eq $thereDir)
+}
+$updateMode = $isInstalled
+$saved = [NTCredWriter]::Read($Target)   # { user, password } or $null
+
 # --- Form --------------------------------------------------------------------
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "$Title - Setup"
-$form.Size = New-Object System.Drawing.Size(420, 300)
+if ($updateMode) { $form.Text = "$Title - Update credentials" } else { $form.Text = "$Title - Setup" }
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.MinimizeBox = $false
 $form.Topmost = $true
 
+$y = 15
 $lbl = New-Object System.Windows.Forms.Label
-$lbl.Text = 'Credentials are saved in Windows Credential Manager for this user on this PC.'
-$lbl.Location = New-Object System.Drawing.Point(20, 15)
-$lbl.Size = New-Object System.Drawing.Size(370, 30)
+if ($updateMode) {
+    $lbl.Text = "Existing install found in:`n$installDir`n`nEnter your NinjaTrader login."
+    if ($saved) { $lbl.Text += ' Leave the password blank to keep the saved one.' }
+    $lblHeight = 80
+} else {
+    $lbl.Text = 'Credentials are saved in Windows Credential Manager for this user on this PC.'
+    $lblHeight = 30
+}
+$lbl.Location = New-Object System.Drawing.Point(20, $y)
+$lbl.Size = New-Object System.Drawing.Size(370, $lblHeight)
 $form.Controls.Add($lbl)
+$y += $lblHeight + 14
 
 $lblEmail = New-Object System.Windows.Forms.Label
 $lblEmail.Text = 'Email:'
-$lblEmail.Location = New-Object System.Drawing.Point(20, 62)
+$lblEmail.Location = New-Object System.Drawing.Point(20, ($y + 3))
 $lblEmail.Size = New-Object System.Drawing.Size(60, 20)
 $form.Controls.Add($lblEmail)
 
 $txtEmail = New-Object System.Windows.Forms.TextBox
-$txtEmail.Location = New-Object System.Drawing.Point(90, 59)
+$txtEmail.Location = New-Object System.Drawing.Point(90, $y)
 $txtEmail.Size = New-Object System.Drawing.Size(300, 20)
+if ($saved -and $saved[0]) { $txtEmail.Text = $saved[0] }
 $form.Controls.Add($txtEmail)
+$y += 38
 
 $lblPass = New-Object System.Windows.Forms.Label
 $lblPass.Text = 'Password:'
-$lblPass.Location = New-Object System.Drawing.Point(20, 100)
+$lblPass.Location = New-Object System.Drawing.Point(20, ($y + 3))
 $lblPass.Size = New-Object System.Drawing.Size(65, 20)
 $form.Controls.Add($lblPass)
 
 $txtPass = New-Object System.Windows.Forms.TextBox
-$txtPass.Location = New-Object System.Drawing.Point(90, 97)
+$txtPass.Location = New-Object System.Drawing.Point(90, $y)
 $txtPass.Size = New-Object System.Drawing.Size(300, 20)
 $txtPass.UseSystemPasswordChar = $true
 $form.Controls.Add($txtPass)
+$y += 38
 
-$inParallels = Test-Parallels
-$chkLauncher = New-Object System.Windows.Forms.CheckBox
-$chkLauncher.Text = 'Create a launcher app for Parallels on a Mac'
-$chkLauncher.Location = New-Object System.Drawing.Point(20, 135)
-$chkLauncher.Size = New-Object System.Drawing.Size(380, 22)
-$chkLauncher.Checked = $inParallels
-$form.Controls.Add($chkLauncher)
+# Adds a checkbox with a grey explanation underneath; returns the checkbox.
+function Add-OptionBox($text, $hint, [bool]$checked) {
+    $chk = New-Object System.Windows.Forms.CheckBox
+    $chk.Text = $text
+    $chk.Location = New-Object System.Drawing.Point(20, $script:y)
+    $chk.Size = New-Object System.Drawing.Size(380, 22)
+    $chk.Checked = $checked
+    $form.Controls.Add($chk)
 
-$lblHint = New-Object System.Windows.Forms.Label
-$lblHint.Text = 'Lets the shortcut appear as a Mac app you can put in the Dock. Not needed on a regular Windows PC.'
-if ($inParallels) { $lblHint.Text += ' Parallels detected, so this is ticked.' }
-$lblHint.Location = New-Object System.Drawing.Point(37, 158)
-$lblHint.Size = New-Object System.Drawing.Size(360, 45)
-$lblHint.ForeColor = [System.Drawing.SystemColors]::GrayText
-$form.Controls.Add($lblHint)
+    $h = New-Object System.Windows.Forms.Label
+    $h.Text = $hint
+    $h.Location = New-Object System.Drawing.Point(37, ($script:y + 23))
+    $h.Size = New-Object System.Drawing.Size(360, 45)
+    $h.ForeColor = [System.Drawing.SystemColors]::GrayText
+    $form.Controls.Add($h)
+
+    $script:y += 23 + 45 + 7
+    return $chk
+}
+
+$chkLauncher = $null
+$chkReinstall = $null
+if (-not $updateMode) {
+    $inParallels = Test-Parallels
+    $hint = 'Lets the shortcut appear as a Mac app you can put in the Dock. Not needed on a regular Windows PC.'
+    if ($inParallels) { $hint += ' Parallels detected, so this is ticked.' }
+    $chkLauncher = Add-OptionBox 'Create a launcher app for Parallels on a Mac' $hint $inParallels
+} elseif (-not $runningFromInstall) {
+    $chkReinstall = Add-OptionBox 'Also update the installed scripts with the files in this folder' `
+        'Use this after downloading a new version. Your launcher and shortcuts are kept.' $false
+}
 
 $btnSave = New-Object System.Windows.Forms.Button
 $btnSave.Text = 'Save'
-$btnSave.Location = New-Object System.Drawing.Point(90, 215)
+$btnSave.Location = New-Object System.Drawing.Point(90, $y)
 $btnSave.Size = New-Object System.Drawing.Size(100, 30)
 $btnSave.DialogResult = [System.Windows.Forms.DialogResult]::OK
 $form.AcceptButton = $btnSave
@@ -340,11 +407,13 @@ $form.Controls.Add($btnSave)
 
 $btnCancel = New-Object System.Windows.Forms.Button
 $btnCancel.Text = 'Cancel'
-$btnCancel.Location = New-Object System.Drawing.Point(210, 215)
+$btnCancel.Location = New-Object System.Drawing.Point(210, $y)
 $btnCancel.Size = New-Object System.Drawing.Size(100, 30)
 $btnCancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 $form.CancelButton = $btnCancel
 $form.Controls.Add($btnCancel)
+
+$form.ClientSize = New-Object System.Drawing.Size(410, ($y + 30 + 15))
 
 $result = $form.ShowDialog()
 if ($result -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
@@ -352,8 +421,17 @@ if ($result -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
 $email = $txtEmail.Text.Trim()
 $pass  = $txtPass.Text
 $txtPass.Text = ''
-$buildLauncher = $chkLauncher.Checked
+$buildLauncher = [bool]($chkLauncher -and $chkLauncher.Checked)
+$reinstall     = [bool]($chkReinstall -and $chkReinstall.Checked)
 $form.Dispose()
+
+# In update mode, a blank password keeps the saved one.
+$keptPassword = $false
+if ($pass -eq '' -and $updateMode -and $saved) {
+    $pass = $saved[1]
+    $keptPassword = $true
+}
+$saved = $null
 
 if ($email -eq '' -or $pass -eq '') {
     Show-Message 'Email and password cannot be empty.' ([System.Windows.Forms.MessageBoxIcon]::Warning)
@@ -369,12 +447,23 @@ try {
     $pass = $null
 }
 
+if ($keptPassword) { $savedText = 'Email saved; password unchanged.' } else { $savedText = 'Credentials saved.' }
+
+# Existing install and no reinstall asked for: credentials only.
+if ($updateMode -and -not $reinstall) {
+    Show-Message "$savedText`n`nNothing else was changed." ([System.Windows.Forms.MessageBoxIcon]::Information)
+    exit 0
+}
+
+# Reinstall keeps the launcher choice of the existing install.
+if ($updateMode) { $buildLauncher = Test-Path -LiteralPath (Join-Path $installDir 'NinjaTrader Auto Login.exe') }
+
 try {
     $script:CopiedInstead = @()
     $script:LauncherNote = ''
     $installed = Install-NTAutoLogin $buildLauncher
 } catch {
-    Show-Message ("Credentials were saved, but installing the scripts failed:`n$($_.Exception.Message)`n`n" +
+    Show-Message ("$savedText But installing the scripts failed:`n$($_.Exception.Message)`n`n" +
                   "Check the script files are in this folder or in Documents\NT-Autologin, then run Setup again.") ([System.Windows.Forms.MessageBoxIcon]::Warning)
     exit 1
 }
@@ -383,6 +472,7 @@ $note = ''
 if ($script:CopiedInstead.Count -gt 0) {
     $note = "Copied but could not delete the original of: $($script:CopiedInstead -join ', '). You can delete those from:`n$PSScriptRoot`n`n"
 }
-Show-Message ("Credentials saved.`n`nScripts moved to:`n$installed`n`n$note$script:LauncherNote" +
+if ($updateMode) { $doneText = 'Installed scripts updated in:' } else { $doneText = 'Scripts moved to:' }
+Show-Message ("$savedText`n`n$doneText`n$installed`n`n$note$script:LauncherNote" +
               "Start NinjaTrader with the 'NinjaTrader Auto Login' shortcut on the Desktop or in the " +
               "Start Menu (on the Mac: Launchpad / Applications (Parallels)).") ([System.Windows.Forms.MessageBoxIcon]::Information)
