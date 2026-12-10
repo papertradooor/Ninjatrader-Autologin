@@ -31,7 +31,8 @@ Setup then:
 
 - saves your email and password in **Windows Credential Manager** (for your Windows user, on this PC only);
 - moves the four scripts to **`Documents\NT-Autologin`** (if a move fails, it copies the file and deletes the original);
-- creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu**.
+- builds **`NinjaTrader Auto Login.exe`** in that folder: a tiny launcher that starts `Login.ps1` without a console window. It is compiled on your PC with the C# compiler that comes with Windows, and its source is saved next to it as `NinjaTrader Auto Login.cs`;
+- creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu**, pointing at the launcher.
 
 You can delete the folder you extracted afterwards.
 
@@ -44,7 +45,11 @@ Start NinjaTrader with the **NinjaTrader Auto Login** shortcut, **instead of** t
 
 ### Parallels on a Mac
 
-Parallels shows Windows Start Menu items as Mac apps. With **Share Windows applications with Mac** turned on (VM settings, **Options > Applications**), **NinjaTrader Auto Login** appears in Launchpad and in Finder under **Applications (Parallels)**. Drag it to your Dock. Restart the VM once if it doesn't show up.
+Parallels turns Windows Start Menu items into Mac apps. With **Share Windows applications with Mac** turned on (VM settings, **Options > Applications**), **NinjaTrader Auto Login** appears in Launchpad and in Finder under **Applications (Parallels)** in your home folder. Drag it to your Dock. Restart the VM once if it doesn't show up.
+
+Parallels makes one Mac app per program file and skips shortcuts that point at a program it already lists (for example `powershell.exe`, or `NinjaTrader.exe` with extra options). That's why Setup builds its own launcher exe.
+
+Parallels names these apps with random IDs, so searching for them by file name in Terminal finds nothing; use Launchpad or Finder.
 
 If Parallels has linked your Windows Documents folder to the Mac, Setup installs to the local `C:\Users\<you>\Documents\NT-Autologin` instead, so the shortcut keeps working if folder sharing is turned off.
 
@@ -71,6 +76,8 @@ Before starting NinjaTrader, `Login.ps1` checks that `NinjaTrader.exe` has a val
 
 **`Setup.ps1`** shows a small form and saves the credentials with the Windows `CredWrite` API (target name `NinjaTrader8Login`, stored for this machine only). The password is never passed on a command line.
 
+**`NinjaTrader Auto Login.exe`** (built by Setup) only starts `Login.ps1` from its own folder with PowerShell, without a console window, passing on any arguments.
+
 **`Login.ps1`**:
 
 1. reads the credentials from Credential Manager;
@@ -83,7 +90,8 @@ If UI Automation can't fill a field or find the button, it falls back to the key
 
 ### Security notes
 
-- Nothing is sent over the network. The scripts make no web requests and don't write anything except the installed files and shortcuts.
+- Nothing is sent over the network. The scripts make no web requests and don't write anything except the installed files, the launcher and the shortcuts.
+- The launcher exe is built on your PC from the source in `Setup.ps1` (also saved as `NinjaTrader Auto Login.cs`). Antivirus software may occasionally flag new, unsigned exe files; if that happens, check the `.cs` file to see what it does.
 - The clipboard is never used.
 - Credential Manager protects the password from other Windows users, but **any program running as your Windows user can read it**. That is true of any saved password on Windows. Don't use this on a shared account.
 
@@ -102,7 +110,7 @@ If UI Automation can't fill a field or find the button, it falls back to the key
 - `NT_Path.txt` is actually supported (the original README mentioned it but the script never read it).
 - Fills the email if empty, and clicks **Log In** through UI Automation instead of a blind Enter.
 - Reliably brings NinjaTrader to the front, and no longer un-maximizes the window.
-- Setup installs the scripts to `Documents\NT-Autologin` and creates Desktop and Start Menu shortcuts; `-Remove` uninstalls.
+- Setup installs the scripts to `Documents\NT-Autologin`, builds a small launcher exe (so Parallels shows it as a Mac app, and no console window flashes), and creates Desktop and Start Menu shortcuts; `-Remove` uninstalls.
 
 ## Requirements and testing
 

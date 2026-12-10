@@ -9,8 +9,12 @@
 #   - Moves Setup.bat, Setup.ps1, Login.bat and Login.ps1 from this folder to
 #     <Documents>\NT-Autologin. If Parallels has redirected Documents to the Mac
 #     (\\Mac\Home\Documents or a network drive), the local C:\Users\<you>\Documents is used.
+#   - Builds "NinjaTrader Auto Login.exe" in that folder: a tiny launcher (source saved next to
+#     it as a .cs file) that starts Login.ps1 without a console window. It is compiled with the
+#     C# compiler that comes with Windows; nothing is downloaded.
 #   - Creates "NinjaTrader Auto Login" on the Desktop and in the Start Menu, pointing at the
-#     installed Login.ps1. Parallels shows Start Menu items on the Mac as apps.
+#     launcher. Parallels makes one Mac app per program file, so the launcher (rather than a
+#     shortcut to powershell.exe) is what makes it show up as an app on the Mac.
 #     If a move fails, the file is copied and then the original is deleted.
 #   - Running Setup again from the installed folder just updates the credentials and shortcuts.
 #
@@ -135,24 +139,107 @@ function Install-NTAutoLogin {
     }
     Get-ChildItem -LiteralPath $there -File | Unblock-File
 
-    $icon = $null
+    $ntExe = $null
     foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if (-not $root) { continue }
         $p = Join-Path $root 'NinjaTrader 8\bin\NinjaTrader.exe'
-        if (Test-Path -LiteralPath $p) { $icon = "$p,0"; break }
+        if (Test-Path -LiteralPath $p) { $ntExe = $p; break }
+    }
+
+    # Build the launcher exe. If that fails, fall back to a shortcut that runs PowerShell directly.
+    $launcher = $null
+    try {
+        $launcher = New-Launcher $there $ntExe
+    } catch {
+        $script:LauncherNote = "The launcher could not be built ($($_.Exception.Message)), so the shortcut runs PowerShell directly. It works in Windows, but Parallels may not show it as a Mac app.`n`n"
     }
 
     $ws = New-Object -ComObject WScript.Shell
     foreach ($lnkPath in Get-ShortcutPaths) {
         $lnk = $ws.CreateShortcut($lnkPath)
-        $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$loginPs1`""
+        if ($launcher) {
+            $lnk.TargetPath = $launcher
+            $lnk.Arguments = ''
+        } else {
+            $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$loginPs1`""
+        }
         $lnk.WorkingDirectory = $there
         $lnk.Description = 'Start NinjaTrader 8 and log in'
-        if ($icon) { $lnk.IconLocation = $icon }
+        if ($ntExe) { $lnk.IconLocation = "$ntExe,0" }
         $lnk.Save()
     }
     return $there
+}
+
+# Source of "NinjaTrader Auto Login.exe": it only starts Login.ps1 (in the same folder)
+# with PowerShell, without a console window, passing on any arguments.
+# A separate exe is needed because Parallels makes one Mac app per program file, and
+# skips shortcuts that point at a program it already lists (such as powershell.exe).
+$LauncherSource = @"
+using System;
+using System.Diagnostics;
+using System.IO;
+
+static class NinjaTraderAutoLoginLauncher {
+    [STAThread]
+    static int Main(string[] args) {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        string script = Path.Combine(dir, "Login.ps1");
+        if (!File.Exists(script)) { return 1; }
+
+        string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+                                         @"WindowsPowerShell\v1.0\powershell.exe");
+        string arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File \"" + script + "\"";
+        foreach (string a in args) { arguments += " \"" + a.Replace("\"", "\\\"") + "\""; }
+
+        ProcessStartInfo psi = new ProcessStartInfo(powershell, arguments);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.WorkingDirectory = dir;
+        Process.Start(psi);
+        return 0;
+    }
+}
+"@
+
+# Compiles the launcher with the C# compiler built into the .NET Framework (part of Windows).
+# Also saves its source next to it, so you can see exactly what it does.
+function New-Launcher($folder, $iconSource) {
+    $exePath = Join-Path $folder 'NinjaTrader Auto Login.exe'
+    $srcPath = Join-Path $folder 'NinjaTrader Auto Login.cs'
+    $icoPath = Join-Path $env:TEMP ('ntal-' + [guid]::NewGuid() + '.ico')
+
+    Set-Content -LiteralPath $srcPath -Value $LauncherSource -Encoding ASCII
+    if (Test-Path -LiteralPath $exePath) { Remove-Item -LiteralPath $exePath -Force }
+
+    $options = '/target:winexe /optimize+'
+    if ($iconSource) {
+        try {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconSource)
+            $stream = [System.IO.File]::Create($icoPath)
+            try { $icon.Save($stream) } finally { $stream.Dispose() }
+            $options += " /win32icon:`"$icoPath`""
+        } catch { }
+    }
+
+    try {
+        $cp = New-Object System.CodeDom.Compiler.CompilerParameters
+        $cp.GenerateExecutable = $true
+        $cp.GenerateInMemory = $false
+        $cp.OutputAssembly = $exePath
+        [void]$cp.ReferencedAssemblies.Add('System.dll')
+        $cp.CompilerOptions = $options
+        $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
+        $result = $provider.CompileAssemblyFromSource($cp, $LauncherSource)
+        if ($result.Errors.HasErrors) {
+            throw (($result.Errors | Where-Object { -not $_.IsWarning } | ForEach-Object { $_.ErrorText }) -join '; ')
+        }
+    } finally {
+        if (Test-Path -LiteralPath $icoPath) { Remove-Item -LiteralPath $icoPath -Force }
+    }
+    if (-not (Test-Path -LiteralPath $exePath)) { throw 'the compiler did not produce the exe' }
+    return $exePath
 }
 
 if ($Remove) {
@@ -243,6 +330,7 @@ try {
 
 try {
     $script:CopiedInstead = @()
+    $script:LauncherNote = ''
     $installed = Install-NTAutoLogin
 } catch {
     Show-Message ("Credentials were saved, but installing the scripts failed:`n$($_.Exception.Message)`n`n" +
@@ -254,6 +342,6 @@ $note = ''
 if ($script:CopiedInstead.Count -gt 0) {
     $note = "Copied but could not delete the original of: $($script:CopiedInstead -join ', '). You can delete those from:`n$PSScriptRoot`n`n"
 }
-Show-Message ("Credentials saved.`n`nScripts moved to:`n$installed`n`n$note" +
+Show-Message ("Credentials saved.`n`nScripts moved to:`n$installed`n`n$note$script:LauncherNote" +
               "Start NinjaTrader with the 'NinjaTrader Auto Login' shortcut on the Desktop or in the " +
               "Start Menu (on the Mac: Launchpad / Applications (Parallels)).") ([System.Windows.Forms.MessageBoxIcon]::Information)
