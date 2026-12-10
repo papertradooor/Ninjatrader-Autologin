@@ -14,12 +14,21 @@
 #   - Finds NinjaTrader via NT_Path.txt (now actually supported), the standard folders and
 #     the uninstall registry; no longer searches whole drives (C:\, D:\, E:\).
 #   - Checks that NinjaTrader.exe carries a valid code signature before starting it.
-#   - Fills the email field too, if it is empty.
+#   - Fills the email field too, if it is empty and clearly the email field (enabled, editable,
+#     and named like an email/user field when it has a name).
 #   - Clicks the login button through UI Automation when it can, instead of a blind Enter.
 #   - Switches to the NinjaTrader window reliably, even if you clicked into another app while
 #     it was loading, and no longer un-maximizes it (it only restores a minimized window).
 
 param([switch]$SkipSignatureCheck)
+
+# Needs Windows PowerShell 5.1 (powershell.exe, part of Windows). PowerShell 7 (pwsh) lacks
+# parts of the .NET Framework this script uses, so stop with a clear message instead.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    Write-Host ('This script needs Windows PowerShell (powershell.exe), not PowerShell 7 (pwsh). ' +
+                'Start it with the NinjaTrader Auto Login shortcut or Login.bat.')
+    exit 1
+}
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -174,6 +183,20 @@ function Switch-ToNinjaTrader($handle, $pids) {
     return $false
 }
 
+# True if a text box looks like the email/username field: enabled, editable (not read-only),
+# not a password box, and - if it has a name or automation ID - one that suggests email or user.
+function Test-EmailField($el) {
+    try {
+        $c = $el.Current
+        if ($c.IsPassword -or -not $c.IsEnabled) { return $false }
+        $vp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($vp.Current.IsReadOnly) { return $false }
+        $label = ("$($c.Name) $($c.AutomationId)").Trim()
+        if ($label -and $label -notmatch 'mail|user|login|account') { return $false }
+        return $true
+    } catch { return $false }
+}
+
 # Finds the login form: a NinjaTrader window (from our launch) that contains a password field.
 function Find-LoginForm($since) {
     $edit = New-Object System.Windows.Automation.PropertyCondition(
@@ -186,8 +209,10 @@ function Find-LoginForm($since) {
         } catch { continue }
         for ($i = 0; $i -lt $fields.Count; $i++) {
             if ($fields[$i].Current.IsPassword) {
+                # The email box is the text box just before the password box, but only if it
+                # passes Test-EmailField; otherwise the email is left alone.
                 $userField = $null
-                if ($i -gt 0) { $userField = $fields[$i - 1] }
+                if ($i -gt 0 -and (Test-EmailField $fields[$i - 1])) { $userField = $fields[$i - 1] }
                 return [pscustomobject]@{
                     Handle = $proc.MainWindowHandle
                     Root = $root

@@ -39,6 +39,15 @@
 
 param([switch]$Remove)
 
+# Needs Windows PowerShell 5.1 (powershell.exe, part of Windows). PowerShell 7 (pwsh) lacks
+# parts of the .NET Framework this script uses (such as the C# compiler), so stop with a
+# clear message instead.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    Write-Host ('This script needs Windows PowerShell (powershell.exe), not PowerShell 7 (pwsh). ' +
+                'Double-click Setup.bat to run it.')
+    exit 1
+}
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing

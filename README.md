@@ -131,7 +131,7 @@ If UI Automation can't fill a field or find the button, it falls back to the key
 
 ## Requirements and testing
 
-- Windows 10 or 11 with Windows PowerShell 5.1 (built in)
+- Windows 10 or 11 with Windows PowerShell 5.1 (built in). The `.bat` files, the shortcut and the launcher always use it; PowerShell 7 (`pwsh`) isn't supported, and the scripts say so if started with it.
 - NinjaTrader 8
 
 Tested on Windows running in Parallels Desktop on macOS, with NinjaTrader 8 in the standard install folder. Other setups may need `NT_Path.txt`. If something doesn't work, please open an issue with the error message.
