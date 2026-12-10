@@ -19,6 +19,10 @@
 #     show up as an app on the Mac. Regular Windows PCs don't need it.
 #   - Creates "NinjaTrader Auto Login" on the Desktop and in the Start Menu, pointing at the
 #     launcher if built, otherwise at PowerShell running Login.ps1.
+#   - Afterwards offers to delete the downloaded files (asks first; Recycle Bin where possible):
+#     the folder Setup was run from, only if nothing but README.md is left in it, and the zip
+#     it came from, only if it is named like the folder, sits next to it or in Downloads, and
+#     contains Setup.ps1 and Login.ps1.
 #   - If already installed (scripts in Documents\NT-Autologin and a shortcut present), Setup
 #     only updates the credentials: the email is pre-filled, and a blank password keeps the
 #     saved one. Run from another folder (e.g. a new download), it also offers to update the
@@ -298,6 +302,56 @@ function Test-Parallels {
     return $false
 }
 
+# --- Clean-up of the downloaded files ------------------------------------------
+# After the scripts have been moved out of the folder Setup was run from, offer to delete
+# that folder (only if nothing but README.md is left in it) and the zip it came from (only a
+# zip named like the folder, next to it or in Downloads, that contains Setup.ps1 and Login.ps1).
+function Get-DownloadLeftovers($sourceDir) {
+    $items = @()
+    # Never offer a drive root or a standard user folder (if the zip was extracted straight into it).
+    $protected = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'),
+                   $env:USERPROFILE, (Join-Path $env:USERPROFILE 'Desktop'),
+                   (Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Downloads')) |
+                 Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+    $isProtected = ($protected -contains $sourceDir) -or -not (Split-Path -Parent $sourceDir)
+    $remaining = @(Get-ChildItem -LiteralPath $sourceDir -Force -ErrorAction SilentlyContinue)
+    if (-not $isProtected -and @($remaining | Where-Object { $_.Name -ne 'README.md' }).Count -eq 0) { $items += $sourceDir }
+
+    $zipName = (Split-Path -Leaf $sourceDir) + '.zip'
+    $candidates = @((Join-Path (Split-Path -Parent $sourceDir) $zipName),
+                    (Join-Path (Join-Path $env:USERPROFILE 'Downloads') $zipName)) | Select-Object -Unique
+    foreach ($zip in $candidates) {
+        if ((Test-Path -LiteralPath $zip -PathType Leaf) -and (Test-OurZip $zip)) { $items += $zip }
+    }
+    return ,$items
+}
+
+function Test-OurZip($zipPath) {
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+        try {
+            $names = @($archive.Entries | ForEach-Object { Split-Path -Leaf $_.FullName })
+            return (($names -contains 'Setup.ps1') -and ($names -contains 'Login.ps1'))
+        } finally { $archive.Dispose() }
+    } catch { return $false }
+}
+
+# Deletes a file or folder, to the Recycle Bin where Windows supports it. Returns $true on success.
+function Remove-Leftover($path) {
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $ui = [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs
+        $bin = [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
+        if (Test-Path -LiteralPath $path -PathType Container) {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($path, $ui, $bin)
+        } else {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, $ui, $bin)
+        }
+        return $true
+    } catch { return $false }
+}
+
 # --- Existing install? ---------------------------------------------------------
 # Installed = Login.ps1 is in Documents\NT-Autologin and a shortcut exists (after -Remove the
 # shortcuts are gone, so Setup does a full install again). When installed, Setup only updates
@@ -473,6 +527,32 @@ if ($script:CopiedInstead.Count -gt 0) {
     $note = "Copied but could not delete the original of: $($script:CopiedInstead -join ', '). You can delete those from:`n$PSScriptRoot`n`n"
 }
 if ($updateMode) { $doneText = 'Installed scripts updated in:' } else { $doneText = 'Scripts moved to:' }
-Show-Message ("$savedText`n`n$doneText`n$installed`n`n$note$script:LauncherNote" +
-              "Start NinjaTrader with the 'NinjaTrader Auto Login' shortcut on the Desktop or in the " +
-              "Start Menu (on the Mac: Launchpad / Applications (Parallels)).") ([System.Windows.Forms.MessageBoxIcon]::Information)
+$finalText = "$savedText`n`n$doneText`n$installed`n`n$note$script:LauncherNote" +
+             "Start NinjaTrader with the 'NinjaTrader Auto Login' shortcut on the Desktop or in the " +
+             "Start Menu (on the Mac: Launchpad / Applications (Parallels))."
+
+# Offer to delete the downloaded files, if Setup was run from somewhere else and moved everything.
+$leftovers = @()
+$sourceDir = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath.TrimEnd('\')
+if ($script:CopiedInstead.Count -eq 0 -and $sourceDir -ne $installed.TrimEnd('\')) {
+    $leftovers = Get-DownloadLeftovers $sourceDir
+}
+if ($leftovers.Count -eq 0) {
+    Show-Message $finalText ([System.Windows.Forms.MessageBoxIcon]::Information)
+    exit 0
+}
+
+$question = "$finalText`n`nDelete the downloaded files? They are no longer needed:`n" +
+            (($leftovers | ForEach-Object { "  $_" }) -join "`n") +
+            "`n`n(They go to the Recycle Bin where possible.)"
+$answer = [System.Windows.Forms.MessageBox]::Show($question, $Title,
+    [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)
+if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) {
+    Set-Location -LiteralPath $env:TEMP
+    [Environment]::CurrentDirectory = $env:TEMP
+    $failed = @($leftovers | Where-Object { -not (Remove-Leftover $_) })
+    if ($failed.Count -gt 0) {
+        Show-Message ("These could not be deleted (they may be open in another program). You can delete them yourself:`n" +
+                      (($failed | ForEach-Object { "  $_" }) -join "`n")) ([System.Windows.Forms.MessageBoxIcon]::Warning)
+    }
+}

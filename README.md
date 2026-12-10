@@ -34,7 +34,7 @@ Setup then:
 - if **Create a launcher app for Parallels on a Mac** is ticked, builds **`NinjaTrader Auto Login.exe`** in that folder: a tiny launcher that starts `Login.ps1` without a console window. It is compiled on your PC with the C# compiler that comes with Windows, and its source is saved next to it as `NinjaTrader Auto Login.cs`. The box is ticked automatically when Setup detects Parallels; on a regular Windows PC you don't need it;
 - creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu** (pointing at the launcher if built).
 
-You can delete the folder you extracted afterwards.
+When it's done, Setup offers to delete the downloaded files: the extracted folder (only if nothing but `README.md` is left in it) and the zip it came from. It lists them and asks first, and they go to the Recycle Bin where possible.
 
 ## Daily use
 
