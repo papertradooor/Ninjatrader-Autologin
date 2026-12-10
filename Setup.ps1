@@ -26,7 +26,7 @@
 #     it came from, only if it is named like the folder, sits next to it or in Downloads, and
 #     contains Setup.ps1 and Login.ps1.
 #   - If already installed (scripts in Documents\NT-Autologin and a shortcut present), Setup
-#     only updates the credentials: the email is pre-filled, and a blank password keeps the
+#     only updates the credentials: the username is pre-filled, and a blank password keeps the
 #     saved one. Run from another folder (e.g. a new download), it also offers to update the
 #     installed scripts, keeping the existing launcher choice.
 #
@@ -496,14 +496,14 @@ $form.Controls.Add($lbl)
 $y += $lblHeight + 14
 
 $lblEmail = New-Object System.Windows.Forms.Label
-$lblEmail.Text = 'Email:'
+$lblEmail.Text = 'Username or email:'
 $lblEmail.Location = New-Object System.Drawing.Point(20, ($y + 3))
-$lblEmail.Size = New-Object System.Drawing.Size(60, 20)
+$lblEmail.Size = New-Object System.Drawing.Size(115, 20)
 $form.Controls.Add($lblEmail)
 
 $txtEmail = New-Object System.Windows.Forms.TextBox
-$txtEmail.Location = New-Object System.Drawing.Point(90, $y)
-$txtEmail.Size = New-Object System.Drawing.Size(300, 20)
+$txtEmail.Location = New-Object System.Drawing.Point(140, $y)
+$txtEmail.Size = New-Object System.Drawing.Size(250, 20)
 if ($saved -and $saved[0]) { $txtEmail.Text = $saved[0] }
 $form.Controls.Add($txtEmail)
 $y += 38
@@ -511,12 +511,12 @@ $y += 38
 $lblPass = New-Object System.Windows.Forms.Label
 $lblPass.Text = 'Password:'
 $lblPass.Location = New-Object System.Drawing.Point(20, ($y + 3))
-$lblPass.Size = New-Object System.Drawing.Size(65, 20)
+$lblPass.Size = New-Object System.Drawing.Size(115, 20)
 $form.Controls.Add($lblPass)
 
 $txtPass = New-Object System.Windows.Forms.TextBox
-$txtPass.Location = New-Object System.Drawing.Point(90, $y)
-$txtPass.Size = New-Object System.Drawing.Size(300, 20)
+$txtPass.Location = New-Object System.Drawing.Point(140, $y)
+$txtPass.Size = New-Object System.Drawing.Size(250, 20)
 $txtPass.UseSystemPasswordChar = $true
 $form.Controls.Add($txtPass)
 $y += 38
@@ -590,7 +590,7 @@ if ($pass -eq '' -and $updateMode -and $saved) {
 $saved = $null
 
 if ($email -eq '' -or $pass -eq '') {
-    Show-Message 'Email and password cannot be empty.' ([System.Windows.Forms.MessageBoxIcon]::Warning)
+    Show-Message 'Username and password cannot be empty.' ([System.Windows.Forms.MessageBoxIcon]::Warning)
     exit 1
 }
 
@@ -603,7 +603,7 @@ try {
     $pass = $null
 }
 
-if ($keptPassword) { $savedText = 'Email saved; password unchanged.' } else { $savedText = 'Credentials saved.' }
+if ($keptPassword) { $savedText = 'Username saved; password unchanged.' } else { $savedText = 'Credentials saved.' }
 
 # Existing install and no reinstall asked for: credentials only.
 if ($updateMode -and -not $reinstall) {

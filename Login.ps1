@@ -14,8 +14,9 @@
 #   - Finds NinjaTrader via NT_Path.txt (now actually supported), the standard folders and
 #     the uninstall registry; no longer searches whole drives (C:\, D:\, E:\).
 #   - Checks that NinjaTrader.exe carries a valid code signature before starting it.
-#   - Fills the email field too, if it is empty and clearly the email field (enabled, editable,
-#     and named like an email/user field when it has a name).
+#   - Fills the username field too (your NinjaTrader username or email), if it is empty and
+#     clearly the username field (enabled, editable, and named like a user/email field when it
+#     has a name).
 #   - Clicks the login button through UI Automation when it can, instead of a blind Enter.
 #   - Switches to the NinjaTrader window reliably, even if you clicked into another app while
 #     it was loading, and no longer un-maximizes it (it only restores a minimized window).
@@ -183,9 +184,9 @@ function Switch-ToNinjaTrader($handle, $pids) {
     return $false
 }
 
-# True if a text box looks like the email/username field: enabled, editable (not read-only),
-# not a password box, and - if it has a name or automation ID - one that suggests email or user.
-function Test-EmailField($el) {
+# True if a text box looks like the username field: enabled, editable (not read-only), not a
+# password box, and - if it has a name or automation ID - one that suggests user or email.
+function Test-UsernameField($el) {
     try {
         $c = $el.Current
         if ($c.IsPassword -or -not $c.IsEnabled) { return $false }
@@ -209,10 +210,10 @@ function Find-LoginForm($since) {
         } catch { continue }
         for ($i = 0; $i -lt $fields.Count; $i++) {
             if ($fields[$i].Current.IsPassword) {
-                # The email box is the text box just before the password box, but only if it
-                # passes Test-EmailField; otherwise the email is left alone.
+                # The username box is the text box just before the password box, but only if it
+                # passes Test-UsernameField; otherwise the username is left alone.
                 $userField = $null
-                if ($i -gt 0 -and (Test-EmailField $fields[$i - 1])) { $userField = $fields[$i - 1] }
+                if ($i -gt 0 -and (Test-UsernameField $fields[$i - 1])) { $userField = $fields[$i - 1] }
                 return [pscustomobject]@{
                     Handle = $proc.MainWindowHandle
                     Root = $root
@@ -313,7 +314,7 @@ try {
     # fallbacks below try switching again before they type anything.
     [void](Switch-ToNinjaTrader $form.Handle $pids)
 
-    # Email: only if NinjaTrader has not already filled it in.
+    # Username: only if NinjaTrader has not already filled it in.
     if ($user -and $form.UserField) {
         $current = Get-FieldText $form.UserField
         if ($current -eq '') { Set-FieldValue $form.UserField $user $pids $form.Handle }

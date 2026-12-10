@@ -25,11 +25,11 @@ Keep all four files in the same folder. The `.bat` files are one-line launchers:
 
 1. Download the four files (or the zip from [Releases](../../releases) and extract it).
 2. If you downloaded a zip: before extracting, right-click it, choose **Properties**, tick **Unblock** if shown, and click **OK**.
-3. Double-click **`Setup.bat`**, enter your NinjaTrader email and password, and click **Save**.
+3. Double-click **`Setup.bat`**, enter your NinjaTrader username (or email, if that's how you log in) and password, and click **Save**.
 
 Setup then:
 
-- saves your email and password in **Windows Credential Manager** (for your Windows user, on this PC only);
+- saves your username and password in **Windows Credential Manager** (for your Windows user, on this PC only);
 - moves the four scripts to **`Documents\NT-Autologin`** (if a move fails, it copies the file and deletes the original);
 - if **Create a launcher app for Parallels on a Mac** is ticked, builds **`NinjaTrader Auto Login.exe`** in that folder: a tiny launcher that starts `Login.ps1` without a console window. It is compiled on your PC with the C# compiler that comes with Windows, and its source is saved next to it as `NinjaTrader Auto Login.cs`. The box is ticked automatically when Setup detects Parallels; on a regular Windows PC you don't need it;
 - creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu** (pointing at the launcher if built).
@@ -69,7 +69,7 @@ If Parallels has linked your Windows Documents folder to the Mac, Setup installs
 
 ## Change password, update or uninstall
 
-- **New password or email:** double-click `Setup.bat` in `Documents\NT-Autologin`. Setup sees the existing install and only updates the saved credentials: your email is filled in, and leaving the password blank keeps the saved one.
+- **New password or username:** double-click `Setup.bat` in `Documents\NT-Autologin`. Setup sees the existing install and only updates the saved credentials: your username is filled in, and leaving the password blank keeps the saved one.
 - **New version:** download and extract it, double-click its `Setup.bat`, and tick **Also update the installed scripts with the files in this folder**. Your launcher and shortcuts are kept.
 - **Uninstall:** run `Setup.bat -Remove` from a command prompt in that folder. It deletes the saved credentials and both shortcuts. Then delete the `Documents\NT-Autologin` folder.
 
@@ -101,7 +101,7 @@ Before starting NinjaTrader, `Login.ps1` checks that `NinjaTrader.exe` has a val
 2. finds `NinjaTrader.exe` and checks its code signature;
 3. starts NinjaTrader and waits (up to 60 seconds) for a window containing a **password field**;
 4. brings that window to the front;
-5. fills in the email (only if empty) and the password using **UI Automation**, then clicks **Log In**.
+5. fills in the username (only if the field is empty and clearly the username field) and the password using **UI Automation**, then clicks **Log In**.
 
 If UI Automation can't fill a field or find the button, it falls back to the keyboard. Before typing it switches to NinjaTrader and checks that NinjaTrader is in front and the password field has focus; if not, it stops without typing anything.
 
@@ -125,7 +125,7 @@ If UI Automation can't fill a field or find the button, it falls back to the key
 - Waits for the login form itself, and refuses to run if NinjaTrader is already open.
 - No longer searches whole drives (`C:\`, `D:\`, `E:\`) for any `NinjaTrader.exe`; checks the code signature before starting it.
 - `NT_Path.txt` is actually supported (the original README mentioned it but the script never read it).
-- Fills the email if empty, and clicks **Log In** through UI Automation instead of a blind Enter.
+- Fills the username if empty, and clicks **Log In** through UI Automation instead of a blind Enter.
 - Reliably brings NinjaTrader to the front, and no longer un-maximizes the window.
 - Setup installs the scripts to `Documents\NT-Autologin`, can build a small launcher exe (so Parallels shows it as a Mac app; ticked automatically in Parallels), and creates Desktop and Start Menu shortcuts; `-Remove` uninstalls.
 
