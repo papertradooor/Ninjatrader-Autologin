@@ -47,9 +47,23 @@ Start NinjaTrader with the **NinjaTrader Auto Login** shortcut, **instead of** t
 
 Parallels turns Windows Start Menu items into Mac apps. With **Share Windows applications with Mac** turned on (VM settings, **Options > Applications**), **NinjaTrader Auto Login** appears in Launchpad and in Finder under **Applications (Parallels)** in your home folder. Drag it to your Dock. Restart the VM once if it doesn't show up.
 
+**Show Windows applications folder in Dock** doesn't need to be ticked; **Share Windows applications with Mac** is the only setting that matters.
+
 Parallels makes one Mac app per program file and skips shortcuts that point at a program it already lists (for example `powershell.exe`, or `NinjaTrader.exe` with extra options). That's why Setup offers to build its own launcher exe: keep **Create a launcher app for Parallels on a Mac** ticked (Setup ticks it automatically when it detects Parallels).
 
 Parallels names these apps with random IDs, so searching for them by file name in Terminal finds nothing; use Launchpad or Finder.
+
+#### Updating the icon on the Mac
+
+After an update that changes the icon, Parallels and macOS may keep showing the old one. Run this in Terminal on the Mac; it marks the NinjaTrader Auto Login app as changed and restarts the Dock (your Dock items stay where they are):
+
+```bash
+for a in ~/"Applications (Parallels)"/*/*.app; do n=$(mdls -raw -name kMDItemDisplayName "$a"); case "$n" in *"Auto Login"*) touch "$a"; echo "Refreshed: $a";; esac; done; killall Dock
+```
+
+If it prints nothing, Parallels hasn't created the Mac app yet: check that Setup's Parallels launcher box was ticked and restart the VM. If the Dock still shows the old icon, remove it from the Dock and drag it in again from **Applications (Parallels)**.
+
+#### Documents folder shared with the Mac
 
 If Parallels has linked your Windows Documents folder to the Mac, Setup installs to the local `C:\Users\<you>\Documents\NT-Autologin` instead, so the shortcut keeps working if folder sharing is turned off.
 
