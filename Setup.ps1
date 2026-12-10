@@ -7,16 +7,20 @@
 #
 # Install step (runs after the credentials are saved):
 #   - Moves Setup.bat, Setup.ps1, Login.bat and Login.ps1 from this folder to
-#     <Documents>\NT-Autologin. If Parallels has redirected Documents to the Mac
-#     (\\Mac\Home\Documents or a network drive), the local C:\Users\<you>\Documents is used.
-#   - Builds "NinjaTrader Auto Login.exe" in that folder: a tiny launcher (source saved next to
-#     it as a .cs file) that starts Login.ps1 without a console window. It is compiled with the
-#     C# compiler that comes with Windows; nothing is downloaded.
+#     <Documents>\NT-Autologin. If a move fails, the file is copied and the original deleted.
+#     If Parallels has redirected Documents to the Mac (\\Mac\Home\Documents or a network
+#     drive), the local C:\Users\<you>\Documents is used instead.
+#   - Optionally builds "NinjaTrader Auto Login.exe" in that folder (a checkbox, ticked
+#     automatically when Windows runs in Parallels). It is a tiny launcher that starts
+#     Login.ps1 without a console window; its source is saved next to it as a .cs file, and
+#     it is compiled with the C# compiler that comes with Windows (nothing is downloaded).
+#     Parallels makes one Mac app per program file and skips shortcuts to programs it
+#     already lists (such as powershell.exe), so the launcher is what makes the shortcut
+#     show up as an app on the Mac. Regular Windows PCs don't need it.
 #   - Creates "NinjaTrader Auto Login" on the Desktop and in the Start Menu, pointing at the
-#     launcher. Parallels makes one Mac app per program file, so the launcher (rather than a
-#     shortcut to powershell.exe) is what makes it show up as an app on the Mac.
-#     If a move fails, the file is copied and then the original is deleted.
-#   - Running Setup again from the installed folder just updates the credentials and shortcuts.
+#     launcher if built, otherwise at PowerShell running Login.ps1.
+#   - Running Setup again from the installed folder updates the credentials, launcher and
+#     shortcuts.
 #
 # Changes from the original:
 #   - Writes the credential with the CredWrite API instead of "cmdkey /pass:...",
@@ -114,7 +118,7 @@ function Get-InstallFolder {
     Join-Path $docs 'NT-Autologin'
 }
 
-function Install-NTAutoLogin {
+function Install-NTAutoLogin([bool]$BuildLauncher) {
     $dest = Get-InstallFolder
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
@@ -146,12 +150,20 @@ function Install-NTAutoLogin {
         if (Test-Path -LiteralPath $p) { $ntExe = $p; break }
     }
 
-    # Build the launcher exe. If that fails, fall back to a shortcut that runs PowerShell directly.
+    # Build the launcher exe if wanted. If that fails, fall back to a shortcut that runs PowerShell directly.
     $launcher = $null
-    try {
-        $launcher = New-Launcher $there $ntExe
-    } catch {
-        $script:LauncherNote = "The launcher could not be built ($($_.Exception.Message)), so the shortcut runs PowerShell directly. It works in Windows, but Parallels may not show it as a Mac app.`n`n"
+    if ($BuildLauncher) {
+        try {
+            $launcher = New-Launcher $there $ntExe
+        } catch {
+            $script:LauncherNote = "The launcher could not be built ($($_.Exception.Message)), so the shortcut runs PowerShell directly. It works in Windows, but Parallels may not show it as a Mac app.`n`n"
+        }
+    } else {
+        # Not wanted: remove a launcher left by an earlier install.
+        foreach ($old in @('NinjaTrader Auto Login.exe', 'NinjaTrader Auto Login.cs')) {
+            $oldPath = Join-Path $there $old
+            if (Test-Path -LiteralPath $oldPath) { Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue }
+        }
     }
 
     $ws = New-Object -ComObject WScript.Shell
@@ -251,10 +263,22 @@ if ($Remove) {
     exit 0
 }
 
+# True when Windows is running as a Parallels Desktop virtual machine.
+function Test-Parallels {
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        if ("$($cs.Manufacturer) $($cs.Model)" -match 'Parallels') { return $true }
+    } catch { }
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Parallels\Parallels Tools'))) { return $true }
+    }
+    return $false
+}
+
 # --- Form --------------------------------------------------------------------
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "$Title - Setup"
-$form.Size = New-Object System.Drawing.Size(420, 230)
+$form.Size = New-Object System.Drawing.Size(420, 300)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
@@ -290,9 +314,25 @@ $txtPass.Size = New-Object System.Drawing.Size(300, 20)
 $txtPass.UseSystemPasswordChar = $true
 $form.Controls.Add($txtPass)
 
+$inParallels = Test-Parallels
+$chkLauncher = New-Object System.Windows.Forms.CheckBox
+$chkLauncher.Text = 'Create a launcher app for Parallels on a Mac'
+$chkLauncher.Location = New-Object System.Drawing.Point(20, 135)
+$chkLauncher.Size = New-Object System.Drawing.Size(380, 22)
+$chkLauncher.Checked = $inParallels
+$form.Controls.Add($chkLauncher)
+
+$lblHint = New-Object System.Windows.Forms.Label
+$lblHint.Text = 'Lets the shortcut appear as a Mac app you can put in the Dock. Not needed on a regular Windows PC.'
+if ($inParallels) { $lblHint.Text += ' Parallels detected, so this is ticked.' }
+$lblHint.Location = New-Object System.Drawing.Point(37, 158)
+$lblHint.Size = New-Object System.Drawing.Size(360, 45)
+$lblHint.ForeColor = [System.Drawing.SystemColors]::GrayText
+$form.Controls.Add($lblHint)
+
 $btnSave = New-Object System.Windows.Forms.Button
 $btnSave.Text = 'Save'
-$btnSave.Location = New-Object System.Drawing.Point(90, 145)
+$btnSave.Location = New-Object System.Drawing.Point(90, 215)
 $btnSave.Size = New-Object System.Drawing.Size(100, 30)
 $btnSave.DialogResult = [System.Windows.Forms.DialogResult]::OK
 $form.AcceptButton = $btnSave
@@ -300,7 +340,7 @@ $form.Controls.Add($btnSave)
 
 $btnCancel = New-Object System.Windows.Forms.Button
 $btnCancel.Text = 'Cancel'
-$btnCancel.Location = New-Object System.Drawing.Point(210, 145)
+$btnCancel.Location = New-Object System.Drawing.Point(210, 215)
 $btnCancel.Size = New-Object System.Drawing.Size(100, 30)
 $btnCancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 $form.CancelButton = $btnCancel
@@ -312,6 +352,7 @@ if ($result -ne [System.Windows.Forms.DialogResult]::OK) { exit 0 }
 $email = $txtEmail.Text.Trim()
 $pass  = $txtPass.Text
 $txtPass.Text = ''
+$buildLauncher = $chkLauncher.Checked
 $form.Dispose()
 
 if ($email -eq '' -or $pass -eq '') {
@@ -331,7 +372,7 @@ try {
 try {
     $script:CopiedInstead = @()
     $script:LauncherNote = ''
-    $installed = Install-NTAutoLogin
+    $installed = Install-NTAutoLogin $buildLauncher
 } catch {
     Show-Message ("Credentials were saved, but installing the scripts failed:`n$($_.Exception.Message)`n`n" +
                   "Check the script files are in this folder or in Documents\NT-Autologin, then run Setup again.") ([System.Windows.Forms.MessageBoxIcon]::Warning)

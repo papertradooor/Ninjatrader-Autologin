@@ -31,8 +31,8 @@ Setup then:
 
 - saves your email and password in **Windows Credential Manager** (for your Windows user, on this PC only);
 - moves the four scripts to **`Documents\NT-Autologin`** (if a move fails, it copies the file and deletes the original);
-- builds **`NinjaTrader Auto Login.exe`** in that folder: a tiny launcher that starts `Login.ps1` without a console window. It is compiled on your PC with the C# compiler that comes with Windows, and its source is saved next to it as `NinjaTrader Auto Login.cs`;
-- creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu**, pointing at the launcher.
+- if **Create a launcher app for Parallels on a Mac** is ticked, builds **`NinjaTrader Auto Login.exe`** in that folder: a tiny launcher that starts `Login.ps1` without a console window. It is compiled on your PC with the C# compiler that comes with Windows, and its source is saved next to it as `NinjaTrader Auto Login.cs`. The box is ticked automatically when Setup detects Parallels; on a regular Windows PC you don't need it;
+- creates a **NinjaTrader Auto Login** shortcut on the **Desktop** and in the **Start Menu** (pointing at the launcher if built).
 
 You can delete the folder you extracted afterwards.
 
@@ -47,7 +47,7 @@ Start NinjaTrader with the **NinjaTrader Auto Login** shortcut, **instead of** t
 
 Parallels turns Windows Start Menu items into Mac apps. With **Share Windows applications with Mac** turned on (VM settings, **Options > Applications**), **NinjaTrader Auto Login** appears in Launchpad and in Finder under **Applications (Parallels)** in your home folder. Drag it to your Dock. Restart the VM once if it doesn't show up.
 
-Parallels makes one Mac app per program file and skips shortcuts that point at a program it already lists (for example `powershell.exe`, or `NinjaTrader.exe` with extra options). That's why Setup builds its own launcher exe.
+Parallels makes one Mac app per program file and skips shortcuts that point at a program it already lists (for example `powershell.exe`, or `NinjaTrader.exe` with extra options). That's why Setup offers to build its own launcher exe: keep **Create a launcher app for Parallels on a Mac** ticked (Setup ticks it automatically when it detects Parallels).
 
 Parallels names these apps with random IDs, so searching for them by file name in Terminal finds nothing; use Launchpad or Finder.
 
@@ -76,7 +76,7 @@ Before starting NinjaTrader, `Login.ps1` checks that `NinjaTrader.exe` has a val
 
 **`Setup.ps1`** shows a small form and saves the credentials with the Windows `CredWrite` API (target name `NinjaTrader8Login`, stored for this machine only). The password is never passed on a command line.
 
-**`NinjaTrader Auto Login.exe`** (built by Setup) only starts `Login.ps1` from its own folder with PowerShell, without a console window, passing on any arguments.
+**`NinjaTrader Auto Login.exe`** (optional, built by Setup) only starts `Login.ps1` from its own folder with PowerShell, without a console window, passing on any arguments.
 
 **`Login.ps1`**:
 
@@ -110,7 +110,7 @@ If UI Automation can't fill a field or find the button, it falls back to the key
 - `NT_Path.txt` is actually supported (the original README mentioned it but the script never read it).
 - Fills the email if empty, and clicks **Log In** through UI Automation instead of a blind Enter.
 - Reliably brings NinjaTrader to the front, and no longer un-maximizes the window.
-- Setup installs the scripts to `Documents\NT-Autologin`, builds a small launcher exe (so Parallels shows it as a Mac app, and no console window flashes), and creates Desktop and Start Menu shortcuts; `-Remove` uninstalls.
+- Setup installs the scripts to `Documents\NT-Autologin`, can build a small launcher exe (so Parallels shows it as a Mac app; ticked automatically in Parallels), and creates Desktop and Start Menu shortcuts; `-Remove` uninstalls.
 
 ## Requirements and testing
 
